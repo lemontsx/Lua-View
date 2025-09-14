@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Lua Script Viewer — Safe Viewer</title>
+
+<!-- highlight.js for syntax highlighting -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/languages/lua.min.js"></script>
+
+<style>
+  :root{
+    --bg:#0f1724;
+    --panel:#0b1220;
+    --muted:#9aa8bf;
+    --accent:#7c5cff;
+    --glass: rgba(255,255,255,0.03);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", "Courier New", monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#071028 0%, #0f1724 100%);font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; color:#e6eef8}
+  .wrap{display:grid;grid-template-columns:320px 1fr;gap:18px;height:100vh;padding:18px}
+  /* sidebar */
+  .sidebar{background:var(--panel);border-radius:14px;padding:16px;box-shadow:0 6px 30px rgba(2,6,23,0.6);overflow:auto}
+  h1{font-size:18px;margin:0 0 12px 0;letter-spacing:0.2px}
+  .controls{display:flex;flex-direction:column;gap:8px}
+  .btn{background:linear-gradient(90deg,var(--accent),#4fa3ff);border:none;color:white;padding:8px 10px;border-radius:10px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:8px;justify-content:center}
+  .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600}
+  label.small{font-size:12px;color:var(--muted);display:block;margin-top:8px}
+  input[type=file]{display:none}
+  .row{display:flex;gap:8px}
+  .toggles{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{background:var(--glass);padding:6px 8px;border-radius:8px;font-size:13px;color:var(--muted)}
+  .toc{margin-top:14px;border-radius:10px;padding:8px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);max-height:50vh;overflow:auto}
+  .toc a{display:block;padding:6px 8px;border-radius:8px;color:var(--muted);text-decoration:none;font-size:13px}
+  .toc a:hover{background:rgba(255,255,255,0.02);color:#fff}
+  .searchbox{display:flex;gap:8px;margin-top:12px}
+  .searchbox input{flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit}
+  .meta{margin-top:12px;font-size:13px;color:var(--muted)}
+  /* main viewer */
+  .viewer{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;box-shadow:0 10px 40px rgba(2,6,23,0.7)}
+  .viewer .toolbar{display:flex;align-items:center;gap:10px;padding:12px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-bottom:1px solid rgba(255,255,255,0.02)}
+  .toolbar .title{font-weight:700}
+  .toolbar .spacer{flex:1}
+  .codewrap{height:calc(100vh - 120px);overflow:auto;padding:18px;background:linear-gradient(180deg,#071022 0%, #07121a 100%)}
+  pre{margin:0; font-family:var(--mono); font-size:13px; line-height:1.45; border-radius:8px; padding:18px; background:transparent; white-space:pre; tab-size:2}
+  /* small helpers */
+  .muted{color:var(--muted)}
+  .kbd{background:rgba(0,0,0,0.25);border-radius:6px;padding:3px 6px;font-size:12px}
+  .small{font-size:13px}
+  .stats{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .stat{background:rgba(255,255,255,0.03);padding:6px 8px;border-radius:8px;color:var(--muted);font-size:13px}
+  /* responsive */
+  @media (max-width:880px){
+    .wrap{grid-template-columns:1fr; padding:12px}
+    .sidebar{order:2}
+    .viewer{order:1}
+    .codewrap{height:60vh}
+  }
+  /* line highlight utilities */
+  .hljs-ln-numbers{color:var(--muted);user-select:none;padding-right:12px}
+  .search-highlight{background:rgba(255,200,0,0.14);border-radius:4px}
+  a.linkish{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="sidebar" aria-label="controls">
+    <h1>Lua Script Viewer</h1>
+    <div class="controls">
+      <div style="display:flex;gap:8px">
+        <label class="btn" id="btnOpen" title="Open .lua file">
+          Open File
+          <input type="file" id="fileInput" accept=".lua,.txt"/>
+        </label>
+        <button class="btn ghost" id="pasteBtn">Paste / Paste & Load</button>
+      </div>
+
+      <div class="searchbox">
+        <input id="quickSearch" placeholder="Search code (press Enter)" />
+        <button class="btn ghost" id="findNext">Find</button>
+      </div>
+
+      <label class="small">Viewer options</label>
+      <div class="toggles">
+        <button class="chip" id="toggleWrap">Toggle Wrap</button>
+        <button class="chip" id="toggleTheme">Toggle Theme</button>
+        <button class="chip" id="copyBtn">Copy</button>
+        <button class="chip" id="dlBtn">Download</button>
+      </div>
+
+      <label class="small">Navigation</label>
+      <div class="toc" id="toc">No file loaded — function/section index will appear here.</div>
+
+      <div class="meta">
+        <div class="stats">
+          <div class="stat" id="linesStat">Lines: —</div>
+          <div class="stat" id="bytesStat">Bytes: —</div>
+          <div class="stat" id="funcStat">Functions: —</div>
+        </div>
+        <div style="margin-top:10px;font-size:13px;">
+          This viewer <strong>does not execute</strong> Lua. It only highlights and indexes scripts for inspection.
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="viewer" role="main">
+    <div class="toolbar">
+      <div class="title">Viewer</div>
+      <div class="spacer"></div>
+      <div class="muted small" id="filename">No file</div>
+    </div>
+
+    <div class="codewrap" id="codewrap">
+      <pre><code id="code" class="lua hljs" spellcheck="false">// Load a Lua file or paste source — highlighted and indexed here.
+-- Tip: Use the TOC to jump to function definitions.
+</code></pre>
+    </div>
+  </main>
+</div>
+
+<script>
+/* High-level: This is a viewer-only tool. No eval/exec. It loads file contents,
+   highlights with highlight.js, extracts functions/menus into TOC, supports search,
+   copy, download, wrap toggle and theme toggle. */
+
+const fileInput = document.getElementById('fileInput');
+const codeEl = document.getElementById('code');
+const codewrap = document.getElementById('codewrap');
+const toc = document.getElementById('toc');
+const filenameEl = document.getElementById('filename');
+const quickSearch = document.getElementById('quickSearch');
+
+let currentText = '';
+let currentFilename = '';
+
+function setFileMeta(name, text){
+  currentText = text;
+  currentFilename = name || 'pasted.lua';
+  filenameEl.textContent = currentFilename;
+  document.getElementById('linesStat').textContent = 'Lines: ' + (text.split('\\n').length);
+  document.getElementById('bytesStat').textContent = 'Bytes: ' + (new Blob([text]).size);
+  renderCode(text);
+  buildTOC(text);
+}
+
+/* Basic highlighting/render */
+function renderCode(text){
+  // escape HTML for safety
+  const esc = text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  codeEl.textContent = text;
+  // highlight.js requires manual call to highlightElement
+  hljs.highlightElement(codeEl);
+}
+
+/* Build a simple TOC by finding functions, menu tables, and comments like -- Menu: Name */
+function buildTOC(text){
+  toc.innerHTML = '';
+  const lines = text.split('\\n');
+  const items = [];
+  const funcPattern = /^[ \\t]*function[ \\t]+([a-zA-Z0-9_%.:]+)/; // function name
+  const localFuncPattern = /^[ \\t]*local[ \\t]+function[ \\t]+([a-zA-Z0-9_%.:]+)/;
+  const commentSection = /^[ \\t]*--+\\s*(Menu|Section|TOC)[:\\-]?\\s*(.*)/i;
+
+  for(let i=0;i<lines.length;i++){
+    const l = lines[i];
+    let m;
+    if((m = l.match(funcPattern)) || (m = l.match(localFuncPattern))){
+      const name = m[1];
+      items.push({line:i+1, text: 'fn: ' + name});
+    } else if((m = l.match(commentSection))){
+      items.push({line:i+1, text: 'sec: ' + m[2].trim()});
+    } else {
+      // detect assignment of table menus: MyMenu = {} or menu = {}
+      const tableAssign = l.match(/([A-Za-z0-9_]+)\\s*=\\s*\\{\\s*\\}/);
+      if(tableAssign){
+        items.push({line:i+1, text: 'table: ' + tableAssign[1]});
+      }
+    }
+  }
+
+  if(items.length === 0){
+    toc.innerHTML = '<div class="muted small">No functions/sections detected.</div>';
+    document.getElementById('funcStat').textContent = 'Functions: 0';
+    return;
+  }
+  document.getElementById('funcStat').textContent = 'Functions: ' + items.length;
+
+  items.forEach((it, idx) => {
+    const a = document.createElement('a');
+    a.href = '#';
+    a.textContent = it.text + ' — L' + it.line;
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      // scroll to roughly the line: estimate by measuring lines
+      const pre = codeEl;
+      // compute position by splitting
+      const parts = currentText.split('\\n');
+      let charIndex = 0;
+      for(let i=0;i<it.line-1 && i<parts.length;i++) charIndex += parts[i].length + 1;
+      // try to put caret by creating a range (not all browsers highlight)
+      // fallback: compute scrollTop based on line height
+      const lineHeight = 20; // approximate
+      codewrap.scrollTop = Math.max(0, (it.line - 3) * lineHeight);
+      // visual flash: highlight line in place
+      flashLine(it.line);
+    });
+    toc.appendChild(a);
+  });
+}
+
+/* Flash a particular line by wrapping that line text in a temporary mark */
+function flashLine(lineNum){
+  const lines = currentText.split('\\n');
+  if(lineNum < 1 || lineNum > lines.length) return;
+  // Mark by inserting a unique token, re-render and then clear after timeout
+  const tokenStart = '<<<HIGHLIGHT_START_' + Date.now() + '>>>';
+  const tokenEnd = '<<<HIGHLIGHT_END_' + Date.now() + '>>>';
+  lines[lineNum-1] = tokenStart + lines[lineNum-1] + tokenEnd;
+  const newText = lines.join('\\n');
+  // render temporarily with HTML mark
+  let rendered = newText
+    .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+    .replaceAll(tokenStart, '<span class="search-highlight">')
+    .replaceAll(tokenEnd, '</span>');
+  // Inject raw HTML into pre (we must set innerHTML carefully)
+  codeEl.innerHTML = rendered;
+  hljs.highlightElement(codeEl);
+  setTimeout(()=> renderCode(currentText), 900);
+}
+
+/* File load */
+fileInput.addEventListener('change', (ev)=>{
+  const f = ev.target.files[0];
+  if(!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    setFileMeta(f.name, reader.result);
+  };
+  reader.readAsText(f);
+});
+
+/* Paste:
+   open a modal prompt to paste; simple prompt for now */
+document.getElementById('pasteBtn').addEventListener('click', async ()=>{
+  const txt = prompt('Paste Lua code here (OK to load):');
+  if(txt !== null){
+    setFileMeta('pasted.lua', txt);
+  }
+});
+
+/* Quick search (simple) */
+function clearHighlights(){
+  // re-render original
+  renderCode(currentText);
+}
+document.getElementById('findNext').addEventListener('click', () => {
+  const q = quickSearch.value.trim();
+  if(!q) return alert('Type a search term first.');
+  // highlight all matches by wrapping them with <mark>
+  const escQ = q.replace(/[.*+?^${}()|\\[\\]\\\\]/g, '\\\\$&');
+  const re = new RegExp('('+escQ+')','gi');
+  const escaped = currentText.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+    .replace(re, '<span class="search-highlight">$1</span>');
+  codeEl.innerHTML = escaped;
+  hljs.highlightElement(codeEl);
+});
+quickSearch.addEventListener('keydown',(e)=>{ if(e.key==='Enter'){ e.preventDefault(); document.getElementById('findNext').click(); } });
+
+/* Copy */
+document.getElementById('copyBtn').addEventListener('click', async ()=>{
+  try{
+    await navigator.clipboard.writeText(currentText || '');
+    alert('Code copied to clipboard.');
+  }catch(e){ alert('Copy failed: ' + (e.message||e)); }
+});
+
+/* Download */
+document.getElementById('dlBtn').addEventListener('click', ()=>{
+  const name = currentFilename || 'script.lua';
+  const blob = new Blob([currentText || ''], {type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(url); a.remove(); }, 500);
+});
+
+/* Wrap toggle */
+let wrapped = true;
+document.getElementById('toggleWrap').addEventListener('click', ()=>{
+  wrapped = !wrapped;
+  codeEl.style.whiteSpace = wrapped ? 'pre' : 'pre-wrap';
+  document.getElementById('toggleWrap').textContent = wrapped ? 'Wrap: OFF' : 'Wrap: ON';
+});
+
+/* Theme toggle: switch highlight.js stylesheet between dark & light (simple) */
+let dark = true;
+document.getElementById('toggleTheme').addEventListener('click', ()=>{
+  dark = !dark;
+  if(dark){
+    document.querySelector('link[rel="stylesheet"]').href = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css';
+  } else {
+    document.querySelector('link[rel="stylesheet"]').href = 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/atom-one-dark.min.css';
+  }
+});
+
+/* Copy/paste via drag & drop into code area */
+codewrap.addEventListener('dragover', (e)=>{ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+codewrap.addEventListener('drop', (e)=>{
+  e.preventDefault();
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if(f){
+    const reader = new FileReader();
+    reader.onload = ()=> setFileMeta(f.name, reader.result);
+    reader.readAsText(f);
+  } else {
+    const txt = e.dataTransfer.getData('text/plain');
+    if(txt) setFileMeta('pasted.lua', txt);
+  }
+});
+
+/* initialize highlight.js */
+hljs.configure({languages:['lua']});
+
+/* Example: allow loading a default snippet if user wants */
+const defaultSample = `-- Example Lua menu
+Menu = {
+  open = function(self)
+    print("Menu opened")
+  end,
+  close = function(self)
+    print("Menu closed")
+  end
+}
+
+-- local function
+local function helper(x)
+  return x*2
+end
+
+function globalFunc(a,b)
+  return a+b
+end
+`;
+
+setFileMeta('example.lua', defaultSample);
+
+</script>
+</body>
+</html>
